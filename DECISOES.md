@@ -6,7 +6,70 @@ Resumo das estruturas, algoritmos e testes realizados no simulador de substitui�
 
 ## 1. Estrutura de Frames, Bits R/M e Algoritmos Temporais
 
-*(Parte do Misael:*
+Todo o núcleo da gerência de memória virtual foi concentrado na classe `PageSimulator` (`src/pager.hpp`, `src/pager.cpp` e `src/temporal_nru.cpp`), garantindo que a CLI (`--verbose` e resumo final) e a simulação visual consumam exatamente as mesmas regras:
+
+```text
+           ┌─────────────────────────────────────────────┐
+           │   Arquivos de Referência (.trace) / Upload  │
+           └──────────────────────┬──────────────────────┘
+                                  │
+                                  ▼
+┌─────────────────────────────────────────────────────────────────┐
+│ 1. Motor de Paginação (C++17: PageSimulator)                    │
+│    • Controle de frames físicos, bits R/M e escritas em disco   │
+│    • Políticas: FIFO, LRU, Ótimo, Clock, NRU, LFU e MFU         │
+│    • Registro de fotografias a cada passo (StepSnapshot)        │
+└───────────────┬────────────────────────────────┬────────────────┘
+                │                                │
+                ▼                                ▼
+┌──────────────────────────────┐  ┌───────────────────────────────┐
+│ 2. Interface CLI (main.cpp)  │  │ 3. Ponte de Snapshots JSON    │
+│    • Resumo oficial e        │  │    (--json + server.py)       │
+│      modo --verbose          │  └──────────────┬────────────────┘
+└──────────────────────────────┘                 │ HTTP POST /simulate
+                                                 ▼
+                                  ┌───────────────────────────────┐
+                                  │ 4. Simulação Visual (web/)    │
+                                  │    HTML5 + CSS3 + JS puro     │
+                                  └───────────────────────────────┘
+```
+
+### Estrutura de controle de frame e referências (`src/pager.hpp`)
+
+Cada moldura da memória física (`0 .. N-1`) é mapeada pela `struct Frame`, que reúne todos os metadados exigidos pelos sete algoritmos de substituição:
+
+```cpp
+struct Frame {
+    int page_id = -1;    // -1 indica frame livre
+    int loaded_at = -1;  // passo em que foi carregada (FIFO e desempate geral)
+    int last_used = -1;  // passo do último acesso (LRU)
+    int freq = 0;        // acessos desde a carga atual (LFU / MFU)
+    int bit_r = 0;       // bit de referência R (Clock / NRU)
+    int bit_m = 0;       // bit de modificação M (NRU / escritas em disco)
+
+    bool is_free() const { return page_id == -1; }
+};
+```
+
+- **Alocação física:** os frames ficam em um `std::vector<Frame> frames_` de tamanho fixo `num_frames_`. Como o número de frames é pequeno, a busca por acerto (*hit*) ou pelo menor frame livre (`is_free()`) é direta e preserva a ordem física `0 .. N-1` exigida na listagem do conjunto residente final.
+- **Ciclo de acesso, bits `R`/`M` e escritas em disco (`src/pager.cpp`):**
+  - **Parser `.trace`:** ignora linhas em branco e comentários `#`, lendo `<pagina> [R|W]` (quando a letra é omitida, assume leitura `R`).
+  - **Acerto (*Hit*):** atualiza `last_used = step`, incrementa `freq` e marca `bit_r = 1`. Se o acesso for escrita (`W`), marca `bit_m = 1` (leituras subsequentes mantêm `bit_m = 1` caso a página já estivesse suja).
+  - **Falta (*Page Fault*):** incrementa `page_faults_`. Se houver frame livre, ocupa sempre o de menor índice; caso contrário, incrementa `evictions_`, escolhe a vítima por `switch (algo_)` e verifica `bit_m`: se `bit_m == 1`, contabiliza uma **escrita em disco** (`disk_writes_++`). Páginas sujas ainda residentes no fim da simulação não entram na conta, conforme a regra do enunciado. Ao carregar a nova página, `loaded_at` e `last_used` recebem `step`, `freq` inicia em `1`, `bit_r` recebe `1` e `bit_m` recebe `1` apenas se o acesso for `W`.
+
+### Algoritmos `FIFO`, `LRU`, `Clock` e `NRU` (`src/temporal_nru.cpp`)
+
+- **FIFO (*First-In, First-Out*):** percorre `frames_` e escolhe a página com menor `loaded_at` (residente há mais tempo).
+- **LRU (*Least Recently Used*):** escolhe a página com menor `last_used` (acesso mais antigo), desempatando por `loaded_at`.
+- **Segunda Chance / Clock:** mantém o ponteiro circular `clock_hand_` iniciando em `0`, que só se move durante evicções. Ao procurar vítima, enquanto o frame apontado tiver `bit_r == 1`, zera `bit_r` e avança `(clock_hand_ + 1) % num_frames_`. Ao encontrar `bit_r == 0`, escolhe esse frame como vítima e avança o ponteiro uma posição para a próxima evicção.
+- **NRU (*Not Recently Used*):** calcula `classe = 2 * bit_r + bit_m` (classes `0` a `3`) e remove a página da menor classe, desempatando pelo menor `loaded_at`. Ao final de cada múltiplo de 4 referências processadas (`step % 4 == 0`: 4ª, 8ª, 12ª...), o simulador zera `bit_r` de todas as páginas residentes.
+
+### CLI, snapshots JSON, servidor local e padrões utilizados
+
+- **CLI (`src/main.cpp`):** valida estritamente os argumentos `--algo`, `--frames` e `--trace` em qualquer ordem, configura UTF-8 no console do Windows e aciona o modo detalhado (`--verbose`) e o resumo final.
+- **Snapshots (`--json` em `src/main.cpp` e `StepSnapshot` em `src/pager.cpp`):** gera um JSON contendo o estado inicial (`step = 0`, frames vazios) seguido da cópia completa dos frames, ponteiro do `Clock` e métricas acumuladas a cada referência.
+- **Servidor local (`server.py`):** entrega os arquivos da pasta `web/` no navegador, recompila o executável C++ automaticamente caso algum arquivo em `src/` mude e responde à rota `POST /simulate` chamando `pager --json`.
+- **Padrões de projeto:** usamos **Snapshot / Memento** na gravação dos estados passo a passo (permitindo que os botões *Voltar*, *Reiniciar* e clique direto na fita restaurem qualquer instante com exatidão) e **Strategy** na seleção das sete políticas de substituição (`PageAlg`).
 
 ---
 
