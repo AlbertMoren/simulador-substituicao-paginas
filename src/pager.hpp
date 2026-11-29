@@ -3,24 +3,28 @@
 #include <string>
 #include <vector>
 
+// Algoritmos de substituição de páginas suportados pelo simulador
 enum class PageAlg { FIFO, LRU, OPT, CLOCK, NRU, LFU, MFU };
 
+// Representa uma referência de memória lida do arquivo .trace
 struct Access {
     int page;
     bool is_write; // false = R (leitura), true = W (escrita)
 };
 
+// Descritor de controle de cada moldura de página (frame) na memória física
 struct Frame {
     int page_id = -1;    // -1 indica frame livre
     int loaded_at = -1;  // passo em que foi carregada (FIFO e desempate geral)
-    int last_used = -1;  // passo do ultimo acesso (LRU)
+    int last_used = -1;  // passo do último acesso (LRU)
     int freq = 0;        // acessos desde a carga atual (LFU / MFU)
-    int bit_r = 0;       // bit de referencia R (Clock / NRU)
-    int bit_m = 0;       // bit de modificacao M (NRU / escritas em disco)
+    int bit_r = 0;       // bit de referência R (Clock / NRU)
+    int bit_m = 0;       // bit de modificação M (NRU / escritas em disco)
 
     bool is_free() const { return page_id == -1; }
 };
 
+// Guarda o estado completo da simulação em cada passo (--verbose e interface web)
 struct StepSnapshot {
     int step = 0;
     int page = -1;
@@ -49,7 +53,7 @@ private:
     std::vector<Frame> frames_;
     std::vector<StepSnapshot> history_;
 
-    // Selecao de vitima)
+    // Métodos de seleção de vítima para cada política de substituição
     int victim_fifo() const;
     int victim_lru() const;
     int victim_clock();
