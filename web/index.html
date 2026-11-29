@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Simulador de Substituição de Páginas</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Simulador de Substituição de Páginas</h1>
+      <span id="sourceInfo" class="muted">Traço padrão: silberschatz2001.trace</span>
+    </header>
+
+    <section class="config-panel">
+      <div class="field">
+        <label for="algoSelect">Algoritmo:</label>
+        <select id="algoSelect">
+          <option value="fifo">FIFO</option>
+          <option value="lru" selected>LRU</option>
+          <option value="opt">Ótimo (OPT)</option>
+          <option value="clock">Segunda Chance (Clock)</option>
+          <option value="nru">NRU</option>
+          <option value="lfu">LFU</option>
+          <option value="mfu">MFU</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="framesInput">Frames:</label>
+        <input type="number" id="framesInput" min="1" max="32" value="3">
+      </div>
+
+      <div class="field">
+        <label for="traceFile">Arquivo .trace:</label>
+        <input type="file" id="traceFile" accept=".trace,.txt">
+      </div>
+
+      <button id="btnRunConfig" type="button" class="primary">Carregar / Simular</button>
+    </section>
+
+    <section class="controls-panel">
+      <div class="step-buttons">
+        <button id="btnReset" type="button">Reiniciar</button>
+        <button id="btnPrev" type="button">Voltar</button>
+        <button id="btnNext" type="button">Avançar</button>
+        <button id="btnEnd" type="button">Executar tudo</button>
+      </div>
+
+      <div class="auto-buttons">
+        <label for="intervalInput">Intervalo (s):</label>
+        <input type="text" id="intervalInput" value="0,6" size="4">
+        <button id="btnPlay" type="button">Reproduzir</button>
+        <button id="btnPause" type="button" disabled>Pausar</button>
+      </div>
+    </section>
+
+    <section class="status-panel">
+      <div class="status-top">
+        <div><strong>Passo:</strong> <span id="stepCounter">0 de 0</span></div>
+        <div><strong>Referência:</strong> <code id="currentRef">-</code></div>
+        <div id="resultBadge" class="badge neutral">Aguardando início</div>
+      </div>
+      <div id="eventDetail" class="event-detail">Use Avançar, Reproduzir ou Executar tudo para acompanhar as trocas.</div>
+    </section>
+
+    <section class="frames-section">
+      <h2>Estado dos Frames</h2>
+      <div id="framesGrid" class="frames-grid"></div>
+    </section>
+
+    <section class="trace-section">
+      <h3>Cadeia de referências</h3>
+      <div id="traceStrip" class="trace-strip"></div>
+    </section>
+
+    <section class="stats-grid">
+      <div class="stat-card">
+        <span class="stat-label">Referências processadas</span>
+        <strong id="stRefs">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Faltas de página</span>
+        <strong id="stFaults">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Taxa de faltas</span>
+        <strong id="stRate">0.00%</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Evicções</span>
+        <strong id="stEvictions">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Escritas em disco</span>
+        <strong id="stWrites">0</strong>
+      </div>
+    </section>
+  </div>
+
+  <script src="simulator.js"></script>
+  <script src="ui.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
