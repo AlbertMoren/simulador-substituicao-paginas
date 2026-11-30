@@ -34,7 +34,7 @@ Todo o núcleo da gerência de memória virtual foi concentrado na classe `PageS
                                   └───────────────────────────────┘
 ```
 
-### Estrutura de controle de frame e referências (`src/pager.hpp`)
+### Estruturas de dados (`src/pager.hpp`)
 
 Cada moldura da memória física (`0 .. N-1`) é mapeada pela `struct Frame`, que reúne todos os metadados exigidos pelos sete algoritmos de substituição:
 
@@ -51,6 +51,10 @@ struct Frame {
 };
 ```
 
+Além de `Frame`, usamos mais duas structs auxiliares para entrada e comunicação com a interface visual:
+- **`Access`:** armazena `page` (número da página virtual) e `is_write` (`false` para leitura `R` e `true` para escrita `W`).
+- **`StepSnapshot`:** registra a fotografia completa de cada passo (`step`, `page`, `is_write`, `hit`, `evicted`, `evicted_page`, `target_frame`, `disk_write`, posição do ponteiro `clock_hand`, contadores acumulados `faults_so_far`/`evictions_so_far`/`writes_so_far` e uma cópia de `frames`).
+
 - **Alocação física:** os frames ficam em um `std::vector<Frame> frames_` de tamanho fixo `num_frames_`. Como o número de frames é pequeno, a busca por acerto (*hit*) ou pelo menor frame livre (`is_free()`) é direta e preserva a ordem física `0 .. N-1` exigida na listagem do conjunto residente final.
 - **Ciclo de acesso, bits `R`/`M` e escritas em disco (`src/pager.cpp`):**
   - **Parser `.trace`:** ignora linhas em branco e comentários `#`, lendo `<pagina> [R|W]` (quando a letra é omitida, assume leitura `R`).
@@ -64,12 +68,12 @@ struct Frame {
 - **Segunda Chance / Clock:** mantém o ponteiro circular `clock_hand_` iniciando em `0`, que só se move durante evicções. Ao procurar vítima, enquanto o frame apontado tiver `bit_r == 1`, zera `bit_r` e avança `(clock_hand_ + 1) % num_frames_`. Ao encontrar `bit_r == 0`, escolhe esse frame como vítima e avança o ponteiro uma posição para a próxima evicção.
 - **NRU (*Not Recently Used*):** calcula `classe = 2 * bit_r + bit_m` (classes `0` a `3`) e remove a página da menor classe, desempatando pelo menor `loaded_at`. Ao final de cada múltiplo de 4 referências processadas (`step % 4 == 0`: 4ª, 8ª, 12ª...), o simulador zera `bit_r` de todas as páginas residentes.
 
-### CLI, snapshots JSON, servidor local e padrões utilizados
+### CLI, snapshots JSON, servidor local e decisões de organização
 
-- **CLI (`src/main.cpp`):** valida estritamente os argumentos `--algo`, `--frames` e `--trace` em qualquer ordem, configura UTF-8 no console do Windows e aciona o modo detalhado (`--verbose`) e o resumo final.
-- **Snapshots (`--json` em `src/main.cpp` e `StepSnapshot` em `src/pager.cpp`):** gera um JSON contendo o estado inicial (`step = 0`, frames vazios) seguido da cópia completa dos frames, ponteiro do `Clock` e métricas acumuladas a cada referência.
+- **CLI (`src/main.cpp`):** valida estritamente os argumentos `--algo`, `--frames` e `--trace` em qualquer ordem, configura UTF-8 no console do Windows e aciona o modo detalhado (`--verbose`, exibindo `falta (remove X, escrita em disco)` quando uma vítima com `M = 1` é removida) e o resumo final.
+- **Snapshots (`--json` em `src/main.cpp` e `StepSnapshot` em `src/pager.cpp`):** gera um JSON contendo o estado inicial (`step = 0`, frames vazios) seguido de um snapshot completo dos frames, ponteiro do `Clock` e métricas acumuladas a cada referência.
 - **Servidor local (`server.py`):** entrega os arquivos da pasta `web/` no navegador, recompila o executável C++ automaticamente caso algum arquivo em `src/` mude e responde à rota `POST /simulate` chamando `pager --json`.
-- **Padrões de projeto:** usamos **Snapshot / Memento** na gravação dos estados passo a passo (permitindo que os botões *Voltar*, *Reiniciar* e clique direto na fita restaurem qualquer instante com exatidão) e **Strategy** na seleção das sete políticas de substituição (`PageAlg`).
+- **Organização e padrões:** para manter o código enxuto sem classes desnecessárias, a escolha da política de substituição (`PageAlg`) foi feita via `enum class` + `switch` em métodos isolados (forma simplificada inspirada na ideia de *Strategy*), e o histórico reversível dos passos foi implementado por snapshots completos por passo (`StepSnapshot`), permitindo que o botão *Voltar* restaure o estado exato sem recalcular operações.
 
 ---
 
