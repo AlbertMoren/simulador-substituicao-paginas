@@ -2,7 +2,9 @@
 
 Simulador didático de **algoritmos clássicos de substituição de páginas** na gerência de memória virtual de um sistema operacional, com suporte às políticas **FIFO**, **LRU**, **Ótimo (`OPT`)**, **Segunda Chance (`Clock`)**, **NRU**, **LFU** e **MFU**, interface de linha de comando (**CLI** com modo `--verbose`) e **Simulação Visual Passo a Passo** em navegador.
 
-- **Equipe:** Misael Lemos Monteiro & Albert Moren
+- **Equipe:**
+  - Albert Moren — Matrícula: `515212`
+  - Misael Lemos — Matrícula: `578823`
 - **Decisões de Arquitetura, Estruturas e Análise Experimental (Belady):** consulte [DECISOES.md](DECISOES.md)
 
 ---
