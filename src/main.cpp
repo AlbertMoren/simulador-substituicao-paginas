@@ -11,6 +11,8 @@
 
 namespace {
 
+constexpr int MAX_FRAMES = 100000;
+
 // Passa uma string para minúsculas para aceitar FIFO/fifo, LRU/lru, etc.
 std::string to_lower_copy(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(),
@@ -154,8 +156,9 @@ int main(int argc, char* argv[]) {
                 return 1;
             }
             std::string val = argv[++i];
-            if (!parse_strict_int(val, num_frames) || num_frames < 1) {
-                std::cerr << "Erro: --frames deve receber um inteiro maior ou igual a 1.\n";
+            if (!parse_strict_int(val, num_frames) || num_frames < 1 || num_frames > MAX_FRAMES) {
+                std::cerr << "Erro: --frames deve receber um inteiro entre 1 e "
+                          << MAX_FRAMES << ".\n";
                 return 1;
             }
             has_frames = true;

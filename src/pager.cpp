@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -54,6 +55,12 @@ const char* algo_display_name(PageAlg algo) {
 }  // namespace
 
 bool PageSimulator::load_trace(const std::string& path) {
+    std::error_code ec;
+    if (std::filesystem::is_directory(path, ec)) {
+        std::cerr << "Erro: '" << path << "' é um diretório, não um arquivo .trace.\n";
+        return false;
+    }
+
     std::ifstream file(path);
     if (!file.is_open()) {
         std::cerr << "Erro: não foi possível abrir o arquivo de referências '" << path << "'.\n";
@@ -66,10 +73,15 @@ bool PageSimulator::load_trace(const std::string& path) {
 
     while (std::getline(file, raw_line)) {
         ++line_num;
-        std::string line = trim_copy(raw_line);
 
-        // Ignora linhas em branco e comentários iniciados por #
-        if (line.empty() || line[0] == '#') {
+        // Remove comentários iniciados por # em qualquer posição da linha
+        size_t comment_pos = raw_line.find('#');
+        if (comment_pos != std::string::npos) {
+            raw_line.erase(comment_pos);
+        }
+
+        std::string line = trim_copy(raw_line);
+        if (line.empty()) {
             continue;
         }
 
@@ -87,7 +99,7 @@ bool PageSimulator::load_trace(const std::string& path) {
         // Sem letra explícita, o acesso é tratado como leitura (R)
         bool is_write = false;
         std::string mode_tok;
-        if (iss >> mode_tok && mode_tok[0] != '#') {
+        if (iss >> mode_tok) {
             if (mode_tok == "R" || mode_tok == "r") {
                 is_write = false;
             } else if (mode_tok == "W" || mode_tok == "w") {
@@ -98,9 +110,9 @@ bool PageSimulator::load_trace(const std::string& path) {
                 return false;
             }
 
-            // Rejeita tokens extras inesperados que não sejam comentário inline
+            // Rejeita tokens extras inesperados na mesma linha
             std::string extra_tok;
-            if (iss >> extra_tok && extra_tok[0] != '#') {
+            if (iss >> extra_tok) {
                 std::cerr << "Erro na linha " << line_num << ": token inesperado '"
                           << extra_tok << "'.\n";
                 return false;
@@ -110,12 +122,17 @@ bool PageSimulator::load_trace(const std::string& path) {
         refs_.push_back({page, is_write});
     }
 
+    if (file.bad()) {
+        std::cerr << "Erro de leitura ao processar o arquivo '" << path << "'.\n";
+        return false;
+    }
+
     return true;
 }
 
 bool PageSimulator::run(PageAlg algo, int num_frames) {
-    if (num_frames < 1) {
-        std::cerr << "Erro: o número de frames deve ser maior ou igual a 1.\n";
+    if (num_frames < 1 || num_frames > 100000) {
+        std::cerr << "Erro: o número de frames deve estar entre 1 e 100000.\n";
         return false;
     }
 
