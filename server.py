@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 WEB_DIR = PROJECT_ROOT / "web"
@@ -20,6 +21,8 @@ BINARY_NAME = "pager.exe" if os.name == "nt" else "pager"
 BINARY_PATH = PROJECT_ROOT / BINARY_NAME
 
 VALID_ALGOS = {"fifo", "lru", "opt", "clock", "nru", "lfu", "mfu"}
+MAX_FRAMES = 100000
+BUILD_LOCK = threading.Lock()
 
 
 def find_gpp_compiler() -> str | None:
@@ -41,36 +44,37 @@ def find_gpp_compiler() -> str | None:
 
 def ensure_pager_binary() -> Path:
     # Recompila o executável C++ caso ainda não exista ou algum arquivo em src/ tenha mudado
-    sources = sorted(SRC_DIR.glob("*.cpp"))
-    headers = sorted(SRC_DIR.glob("*.hpp"))
-    latest_mtime = max((p.stat().st_mtime for p in [*sources, *headers]), default=0.0)
+    with BUILD_LOCK:
+        sources = sorted(SRC_DIR.glob("*.cpp"))
+        headers = sorted(SRC_DIR.glob("*.hpp"))
+        latest_mtime = max((p.stat().st_mtime for p in [*sources, *headers]), default=0.0)
 
-    if BINARY_PATH.is_file() and BINARY_PATH.stat().st_mtime >= latest_mtime:
+        if BINARY_PATH.is_file() and BINARY_PATH.stat().st_mtime >= latest_mtime:
+            return BINARY_PATH
+
+        compiler = find_gpp_compiler()
+        if not compiler:
+            raise RuntimeError(
+                "Compilador g++ não encontrado. Compile manualmente `src/*.cpp` gerando "
+                f"`{BINARY_NAME}` na raiz do projeto."
+            )
+
+        cmd = [
+            compiler,
+            "-std=c++17",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            *[str(s) for s in sources],
+            "-o",
+            str(BINARY_PATH),
+        ]
+        print(f"[build] Compilando simulador: {' '.join(cmd)}")
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if proc.returncode != 0:
+            raise RuntimeError(f"Erro ao compilar o simulador:\n{proc.stderr}")
+
         return BINARY_PATH
-
-    compiler = find_gpp_compiler()
-    if not compiler:
-        raise RuntimeError(
-            "Compilador g++ não encontrado. Compile manualmente `src/*.cpp` gerando "
-            f"`{BINARY_NAME}` na raiz do projeto."
-        )
-
-    cmd = [
-        compiler,
-        "-std=c++17",
-        "-O2",
-        "-Wall",
-        "-Wextra",
-        *[str(s) for s in sources],
-        "-o",
-        str(BINARY_PATH),
-    ]
-    print(f"[build] Compilando simulador: {' '.join(cmd)}")
-    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    if proc.returncode != 0:
-        raise RuntimeError(f"Erro ao compilar o simulador:\n{proc.stderr}")
-
-    return BINARY_PATH
 
 
 def run_simulation(algo: str, num_frames: int, trace_content: str, binary: Path) -> bytes:
@@ -78,8 +82,8 @@ def run_simulation(algo: str, num_frames: int, trace_content: str, binary: Path)
     algo_norm = algo.strip().lower()
     if algo_norm not in VALID_ALGOS:
         raise ValueError(f"Algoritmo inválido: '{algo}'.")
-    if num_frames < 1:
-        raise ValueError("O número de frames deve ser maior ou igual a 1.")
+    if num_frames < 1 or num_frames > MAX_FRAMES:
+        raise ValueError(f"O número de frames deve estar entre 1 e {MAX_FRAMES}.")
 
     with tempfile.NamedTemporaryFile(
         mode="w", suffix=".trace", encoding="utf-8", delete=False
@@ -104,7 +108,7 @@ def run_simulation(algo: str, num_frames: int, trace_content: str, binary: Path)
         )
         if proc.returncode != 0:
             stderr_msg = proc.stderr.decode("utf-8", errors="replace").strip()
-            raise RuntimeError(stderr_msg or f"Simulador retornou código {proc.returncode}")
+            raise ValueError(stderr_msg or f"Simulador retornou código {proc.returncode}")
 
         json.loads(proc.stdout.decode("utf-8"))
         return proc.stdout
@@ -126,13 +130,19 @@ class PagerRequestHandler(SimpleHTTPRequestHandler):
 
         try:
             body = json.loads(raw_body.decode("utf-8", errors="replace"))
+            if not isinstance(body, dict):
+                raise ValueError("O corpo da requisição deve ser um objeto JSON.")
+
             algo = str(body.get("algo", "lru"))
-            num_frames = int(body.get("frames", 3))
+            raw_frames = body.get("frames", 3)
+            if isinstance(raw_frames, bool):
+                raise ValueError("Número de frames inválido.")
+            num_frames = int(raw_frames)
             trace_text = str(body.get("trace", ""))
 
             binary = ensure_pager_binary()
             payload = run_simulation(algo, num_frames, trace_text, binary)
-        except ValueError as exc:
+        except (ValueError, TypeError) as exc:
             self._send_json_error(HTTPStatus.BAD_REQUEST, str(exc))
             return
         except Exception as exc:  # noqa: BLE001
